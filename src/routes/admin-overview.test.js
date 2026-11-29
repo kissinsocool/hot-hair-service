@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const registerAdminRoutes = require('./admin');
-const { bookingDayRange } = require('../services/booking');
+const { bookingDayRange, localDateKey } = require('../services/booking');
 
 test('admin overview separates total clients from clients created yesterday and today', async () => {
   const routes = new Map();
@@ -60,4 +60,5 @@ test('admin overview separates total clients from clients created yesterday and 
   assert.equal(todayQuery.createdAt.$gte.getTime(), today.start.getTime());
   assert.equal(todayQuery.createdAt.$lt.toISOString(), payload.bookingsSnapshotBefore);
   assert.equal(payload.todayNewClientCount, 5);
+  assert.equal(payload.funnelDate, localDateKey(yesterday.start));
 });

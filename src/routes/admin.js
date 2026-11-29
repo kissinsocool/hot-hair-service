@@ -6,6 +6,7 @@ const { bookingDayRange, localDateKey, runBookingTransaction, transactionError }
 const { bookingMessagePayload } = require('../services/booking-messages');
 
 const PROMOTION_REQUEST_STATUSES = ['pending', 'approved', 'rejected'];
+const ADMIN_EVENT_DETAIL_NAMES = new Set(['booking_started', 'salon_detail_click']);
 
 const isValidAdminImageUrl = (value) => {
   if (value == null) return true;
@@ -173,8 +174,75 @@ module.exports = (app, ctx) => {
       todayBookingCount,
       unviewedBookingCount,
       bookingsSnapshotBefore: before.toISOString(),
+      // The business day the funnel counts cover, so detail lists can ask for exactly the same day.
+      funnelDate: localDateKey(yesterday.start),
       funnel: funnelMetrics(funnelRows),
     });
+  });
+
+  // Who produced an overview funnel event on one business day, newest first. Only stages the overview links to
+  // are listed. Rows carry the user, salon and service names so the admin list needs no other lookups.
+  app.get('/api/admin/analytics/events', async (req, res) => {
+    const name = String(req.query.name || '').trim();
+    if (!ADMIN_EVENT_DETAIL_NAMES.has(name)) {
+      return res.status(400).json({ message: 'Invalid analytics event' });
+    }
+    const day = bookingDayRange(req.query.date);
+    if (!day) return res.status(400).json({ message: 'Invalid date' });
+    const query = { name, createdAt: { $gte: day.start, $lt: day.end } };
+    const pagination = normalizePagination(req.query);
+    const [events, total] = await Promise.all([
+      AnalyticsEvent.find(query)
+        .select('userId anonymousId salonId serviceId createdAt -_id')
+        .sort({ createdAt: -1 })
+        .skip(pagination.skip)
+        .limit(pagination.limit)
+        .lean(),
+      AnalyticsEvent.countDocuments(query),
+    ]);
+    const unique = values => [...new Set(values.filter(Boolean))];
+    const userIds = unique(events.map(event => event.userId));
+    const salonIds = unique(events.map(event => event.salonId));
+    const [users, salons, bookings] = await Promise.all([
+      userIds.length
+        ? ClientUser.find({ id: { $in: userIds } }).select('id account displayName phone -_id').lean()
+        : [],
+      salonIds.length
+        ? Salon.find({ id: { $in: salonIds } }).select('id name services.id services.name -_id').lean()
+        : [],
+      name === 'booking_started' && userIds.length
+        ? Booking.find({ userId: { $in: userIds }, createdAt: { $gte: day.start, $lt: day.end } })
+          .select('userId salonId createdAt -_id').lean()
+        : [],
+    ]);
+    const usersById = new Map(users.map(user => [user.id, user]));
+    const salonsById = new Map(salons.map(salon => [salon.id, salon]));
+    setPaginationHeaders(res, pagination, total);
+    res.json(events.map((event) => {
+      const user = usersById.get(event.userId);
+      const salon = salonsById.get(event.salonId);
+      const service = salon?.services?.find(item => item.id === event.serviceId);
+      const row = {
+        createdAt: event.createdAt,
+        userId: event.userId || '',
+        anonymousId: event.anonymousId || '',
+        user: user
+          ? { account: user.account || '', displayName: user.displayName || '', phone: user.phone || '' }
+          : null,
+        salonId: event.salonId || '',
+        salonName: salon?.name || '',
+        serviceId: event.serviceId || '',
+        serviceName: service?.name || '',
+      };
+      if (name === 'booking_started') {
+        // A same-day booking by the same user at the same salon, created after this start, counts as submitted.
+        row.bookingSubmitted = Boolean(event.userId) && bookings.some(booking =>
+          booking.userId === event.userId
+          && (!event.salonId || booking.salonId === event.salonId)
+          && new Date(booking.createdAt) >= new Date(event.createdAt));
+      }
+      return row;
+    }));
   });
 
   app.get('/api/admin/support-messages', async (req, res) => {
