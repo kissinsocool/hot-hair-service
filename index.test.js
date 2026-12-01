@@ -805,9 +805,18 @@ test('analytics rejects an oversized body after checking the IP rate limit', asy
       assert.equal(response.status, 400);
       await response.arrayBuffer();
     }
-    const limited = await request('{invalid JSON');
-    assert.equal(limited.status, 429);
-    await limited.arrayBuffer();
+    // HTTP round trips can replenish tokens; drain that small refill before checking parser ordering.
+    let limited = false;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await request('{invalid JSON');
+      await response.arrayBuffer();
+      if (response.status === 429) {
+        limited = true;
+        break;
+      }
+      assert.equal(response.status, 400);
+    }
+    assert.equal(limited, true, 'rate limit must reject invalid JSON before the body parser runs');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
