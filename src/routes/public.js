@@ -310,7 +310,7 @@ module.exports = (app, ctx) => {
         image: await salonCoverImage(s),
         images,
         promoImages: images,
-        // Optional: absent for a salon without a haircut service.
+        // Optional: absent for a salon without a 洗剪吹 service.
         ...(cutPriceFromFen === undefined ? {} : { cutPriceFromFen }),
       };
     })));

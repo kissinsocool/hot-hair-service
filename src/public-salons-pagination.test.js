@@ -147,7 +147,7 @@ test('GET /api/salons forwards optional rating sort without changing default req
   assert.deepEqual(sorts, ['distance', 'rating']);
 });
 
-test('cutPriceFromFen is the lowest price among the services the clients list under 剪发', () => {
+test('cutPriceFromFen is the lowest price among the 洗剪吹 services', () => {
   const { cutPriceFromFen } = require('./services/salon');
   assert.equal(cutPriceFromFen([
     { priceFen: 3800, tagIds: ['color'] },
@@ -159,8 +159,17 @@ test('cutPriceFromFen is the lowest price among the services the clients list un
     { priceFen: 1000, tags: ['烫发'] },
     { priceFen: 0, tagIds: ['wash_cut_blow'] },
   ]), 6800);
-  assert.equal(cutPriceFromFen([{ priceFen: 5000 }]), 5000, 'an untagged service is a haircut service');
-  assert.equal(cutPriceFromFen([{ priceFen: 5000, tags: ['洗剪吹'] }]), 5000);
+  assert.equal(cutPriceFromFen([
+    { priceFen: 6800, tagIds: ['wash_cut_blow'] },
+    { priceFen: 3000, tagIds: ['wash_blow'] },
+    { priceFen: 2500, tagIds: ['styling'] },
+    { priceFen: 2000, tagIds: ['men'] },
+    { priceFen: 1800 },
+    { priceFen: 4800, tagIds: ['wash_cut_blow', 'perm'] },
+  ]), 6800, '洗吹、造型、未打标签和洗剪吹+烫染组合套餐都不算');
+  assert.equal(cutPriceFromFen([{ priceFen: 5000 }]), undefined, 'an untagged service is not a 洗剪吹 service');
+  assert.equal(cutPriceFromFen([{ priceFen: 5000, tags: ['洗剪吹'] }]), 5000, 'legacy label tags still count');
+  assert.equal(cutPriceFromFen([{ priceFen: 3800, tagIds: ['wash_blow'] }]), undefined);
   assert.equal(cutPriceFromFen([{ priceFen: 3800, tagIds: ['perm'] }]), undefined);
   assert.equal(cutPriceFromFen([]), undefined);
   assert.equal(cutPriceFromFen(undefined), undefined);

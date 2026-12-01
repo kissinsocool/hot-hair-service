@@ -159,16 +159,21 @@ const resolveServiceTagIds = (service = {}, previous = {}) => {
   return previousTagIds.length ? previousTagIds : serviceTagIdsFromLegacy(previous.tags);
 };
 
-// The clients file a service under 染烫 or 头皮护理 by these tags and under 剪发 otherwise
-// (hot_hair_mp utils/serviceCategories.js); the list price below has to agree with that tab.
+// 首页店铺卡片「剪发 ¥X 起」：只看带洗剪吹标签的套餐。洗吹、造型、未打标签的套餐不算剪发；
+// 洗剪吹叠加烫染护理类标签的是组合套餐，也不算（与首页推荐「女士精剪」排除烫染的口径一致）。
 const NON_CUT_SERVICE_TAG_IDS = new Set(['color', 'perm', 'scalp_care', 'care', 'nutrition']);
 
-// Lowest price among a salon's haircut services, or undefined when it offers none.
+const isWashCutBlowService = (service) => {
+  const tagIds = resolveServiceTagIds(service);
+  return tagIds.includes('wash_cut_blow') && !tagIds.some(id => NON_CUT_SERVICE_TAG_IDS.has(id));
+};
+
+// Lowest price among a salon's 洗剪吹 services, or undefined when it offers none.
 const cutPriceFromFen = (services = []) => {
   const prices = (Array.isArray(services) ? services : [])
     .filter(service => service
       && Number.isSafeInteger(service.priceFen) && service.priceFen > 0
-      && !resolveServiceTagIds(service).some(id => NON_CUT_SERVICE_TAG_IDS.has(id)))
+      && isWashCutBlowService(service))
     .map(service => service.priceFen);
   return prices.length ? Math.min(...prices) : undefined;
 };
